@@ -1,17 +1,54 @@
 name: hub-build
 on:
+  schedule:
+    - cron: '17 */6 * * *'
   push:
     branches: [main]
-    tags: ['v*']
+    paths: ['hub-patch/**', '.github/workflows/hub-build.yml']
   workflow_dispatch:
+    inputs:
+      force: {type: boolean, default: false, description: Rebuild even if already released}
 permissions:
   contents: write
+  actions: write
+concurrency: hub-build
 jobs:
-  apk:
+  check:
     runs-on: ubuntu-24.04
-    timeout-minutes: 240
+    outputs:
+      sha: ${{ steps.c.outputs.sha }}
+      tag: ${{ steps.c.outputs.tag }}
+      build: ${{ steps.c.outputs.build }}
     steps:
       - uses: actions/checkout@v4
+      - id: c
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FORCE: ${{ inputs.force }}
+        run: |
+          gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/hub-build.yml/enable" || true
+          sha=$(git ls-remote https://github.com/igawa6/peanuts-native.git HEAD | cut -f1)
+          test -n "$sha"
+          patch=$(git ls-tree HEAD hub-patch .github/workflows/hub-build.yml | sha256sum)
+          tag="hub-${sha:0:10}-${patch:0:6}"
+          build=true
+          if [ "$FORCE" != true ] && gh release view "$tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then build=false; fi
+          printf 'sha=%s\ntag=%s\nbuild=%s\n' "$sha" "$tag" "$build" >> "$GITHUB_OUTPUT"
+  apk:
+    needs: check
+    if: needs.check.outputs.build == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    defaults:
+      run:
+        working-directory: src
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: fork}
+      - uses: actions/checkout@v4
+        with: {repository: igawa6/peanuts-native, ref: '${{ needs.check.outputs.sha }}', path: src}
+      - name: Put the hub patches on top
+        run: python3 ../fork/hub-patch/apply.py .
       - uses: actions/setup-java@v4
         with: {distribution: temurin, java-version: '17'}
       - uses: actions/setup-python@v5
@@ -37,21 +74,33 @@ jobs:
         run: |
           test -n "$KS" || { echo "SIGN_KEYSTORE_B64 secret is missing"; exit 1; }
           echo "$KS" | base64 -d > "$RUNNER_TEMP/release.jks"
-      - name: APK
+      - name: APKs (one per package name)
         env:
           NX_SIGN_STORE: ${{ runner.temp }}/release.jks
           NX_SIGN_ALIAS: ${{ secrets.SIGN_ALIAS }}
           NX_SIGN_PASS: ${{ secrets.SIGN_PASS }}
         run: |
+          mkdir -p ../dist
           cd app
-          sh ./gradlew apk -PnxFork=true -PnxApp=peanuts -PnxAppId=hub -PnxLabel="Peanuts Hub" \
-            -PnxVersion="$(cat ../VERSION)" -PnxVersionCode=$((1000 + GITHUB_RUN_NUMBER)) \
-            -PnxPackStage="$RUNNER_TEMP/work/stage"
-          mkdir -p ../dist && cp out/*.apk ../dist/peanuts-hub.apk
-      - uses: actions/upload-artifact@v4
-        with: {name: peanuts-hub-apk, path: dist/peanuts-hub.apk}
+          while read -r name pkg; do
+            sh ./gradlew apk -PnxFork=true -PnxApp=peanuts -PnxAppId=hub -PnxPackage="$pkg" \
+              -PnxLabel="Peanuts $name" -PnxVersion="$(cat ../VERSION)" \
+              -PnxVersionCode=$((1000 + GITHUB_RUN_NUMBER)) -PnxPackStage="$RUNNER_TEMP/work/stage"
+            cp out/nxnative-android-peanuts.apk "../../dist/peanuts-$name.apk"
+          done <<'LIST'
+          Hub dev.nxnative.android.hub
+          Ludashi com.ludashi.benchmark
+          AnTuTu com.antutu.ABenchMark
+          Genshin com.miHoYo.GenshinImpact
+          LIST
       - name: Release
-        if: startsWith(github.ref, 'refs/tags/v')
+        working-directory: dist
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/peanuts-hub.apk --title "$GITHUB_REF_NAME" --generate-notes
+          TAG: ${{ needs.check.outputs.tag }}
+        run: |
+          if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" *.apk --clobber -R "$GITHUB_REPOSITORY"
+          else
+            gh release create "$TAG" *.apk -R "$GITHUB_REPOSITORY" --title "$TAG" --notes "Upstream ${{ needs.check.outputs.sha }} + hub patches"
+          fi
