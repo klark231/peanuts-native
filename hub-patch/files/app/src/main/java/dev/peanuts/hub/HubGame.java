@@ -3,7 +3,6 @@ package dev.peanuts.hub;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Context;
-import android.content.Intent;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
@@ -14,6 +13,14 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 
 import dev.peanuts.local.RoomState;
 
@@ -36,7 +43,10 @@ public final class HubGame {
     private static TextView chatView, overlay;
     private static volatile String lines = "";
     private static long lookedAt;
-    private static boolean wasInRoom, ticking;
+    private static boolean wasInRoom, ticking, hosting;
+    private static int page;   // 0 the hub's rows on the Players tab, 1 settings, 2 public rooms
+    private static volatile String status = "Not searched yet";
+    private static volatile List<String[]> publicRooms = new ArrayList<>();
     private static final Runnable HIDE = () -> { if (overlay != null) overlay.setVisibility(android.view.View.GONE); };
 
     /** The hub rooms' host lines, added to the ones the co-op node gets while the game looks */
@@ -58,24 +68,45 @@ public final class HubGame {
 
     private static boolean overlayOn(Context c) { return HubPrefs.get(c).getBoolean("overlay", true); }
 
+    /** 0: the hub's part under the Players tab; else a page of its own there */
+    public static int page() { return page; }
+
+    public static String heading() { return page == 1 ? "Hub settings" : page == 2 ? "Public rooms" : "Online hub"; }
+
+    private static String[] row(String id, String title, String sub) { return new String[] {id, title, sub}; }
+
     /** The quick menu's rows: id, title, line under it */
     public static List<String[]> menu() {
         List<String[]> rows = new ArrayList<>();
         Activity a = activity;
         if (a == null) return rows;
         int mode = HubPrefs.mode(a);
-        rows.add(new String[] {"mode", "Online mode: " + MODES[mode], "Tap to change"});
-        rows.add(new String[] {"overlay", "Chat overlay: " + (overlayOn(a) ? "On" : "Off"), "Room chat shown over the game"});
-        if (mode != HubPrefs.ROOMS)
-            rows.add(new String[] {"chat", "Room chat", wasInRoom ? "Send a message" : "Join or host a hub room first"});
-        if (mode != HubPrefs.HUB) rows.add(new String[] {"rooms", "Public rooms", "3DS rooms, browse only"});
-        rows.add(new String[] {"settings", "Hub settings", "Server, key, name, web APIs"});
+        if (page == 1) {
+            rows.add(row("back", "Back", "To Players"));
+            rows.add(row("set:server", "Hub server", HubPrefs.value(a, "server", HubPrefs.SERVER)));
+            rows.add(row("set:key", "Matchmaking key", HubPrefs.value(a, "key", "").isEmpty() ? "None: public" : "Set"));
+            rows.add(row("set:nick", "Chat name", HubPrefs.value(a, "nick", Build.MODEL)));
+            rows.add(row("set:api1", "Web API 1", HubPrefs.value(a, "api1", HubPrefs.API1)));
+            rows.add(row("set:api2", "Web API 2", HubPrefs.value(a, "api2", HubPrefs.API2)));
+            rows.add(row("reset", "Reset to defaults", "Server, key, name and web APIs"));
+        } else if (page == 2) {
+            rows.add(row("back", "Back", "To Players"));
+            rows.add(row("rooms", "Refresh", "3DS (Citra/Azahar) rooms, browse only"));
+            rows.addAll(publicRooms);
+        } else {
+            rows.add(row("mode", "Online mode: " + MODES[mode], mode == HubPrefs.ROOMS ? "Tap to change" : hosting ? status : "Tap to change. " + status));
+            rows.add(row("overlay", "Chat overlay: " + (overlayOn(a) ? "On" : "Off"), "Room chat shown over the game"));
+            if (mode != HubPrefs.ROOMS)
+                rows.add(row("chat", "Room chat", wasInRoom ? "Send a message" : "Join or host a hub room first"));
+            if (mode != HubPrefs.HUB) rows.add(row("rooms", "Public rooms", "3DS rooms, browse only"));
+            rows.add(row("settings", "Hub settings", "Server, key, name, web APIs"));
+        }
         return rows;
     }
 
     /** Changes when a row's words do, so the menu builds again */
     public static String key() {
-        StringBuilder k = new StringBuilder();
+        StringBuilder k = new StringBuilder().append(page);
         for (String[] r : menu()) k.append(r[1]).append(r[2]);
         return k.toString();
     }
@@ -88,8 +119,64 @@ public final class HubGame {
             HubPrefs.get(c).edit().putBoolean("overlay", !overlayOn(c)).commit();
             HIDE.run();
         } else if (id.equals("chat")) chat(c);
-        else if (id.equals("rooms")) HubActivity.browse(a, HubPrefs.value(a, "api1", HubPrefs.API1), HubPrefs.value(a, "api2", HubPrefs.API2));
-        else if (id.equals("settings")) a.startActivity(new Intent(a, HubActivity.class));
+        else if (id.equals("settings")) page = 1;
+        else if (id.equals("back")) page = 0;
+        else if (id.equals("rooms")) {
+            page = 2;
+            fetchRooms(HubPrefs.value(a, "api1", HubPrefs.API1), HubPrefs.value(a, "api2", HubPrefs.API2));
+        } else if (id.equals("reset")) {
+            HubPrefs.get(c).edit().remove("server").remove("key").remove("nick").remove("api1").remove("api2").commit();
+        } else if (id.startsWith("set:")) edit(c, id.substring(4));
+    }
+
+    private static void edit(Context c, String name) {
+        String def = name.equals("server") ? HubPrefs.SERVER : name.equals("api1") ? HubPrefs.API1 : name.equals("api2") ? HubPrefs.API2 : "";
+        EditText in = new EditText(c);
+        in.setSingleLine(true);
+        in.setText(HubPrefs.value(c, name, def));
+        new AlertDialog.Builder(c).setTitle(name.equals("server") ? "Hub server (host or host:port)" : name).setView(in)
+                .setPositiveButton("Save", (d, w) -> HubPrefs.get(c).edit().putString(name, in.getText().toString()).commit())
+                .setNegativeButton("Cancel", null).show();
+    }
+
+    private static void fetchRooms(String... apis) {
+        List<String[]> loading = new ArrayList<>();
+        loading.add(row("none", "Loading", ""));
+        publicRooms = loading;
+        new Thread(() -> {
+            List<String[]> out = new ArrayList<>();
+            for (String api : apis) {
+                if (api.isEmpty()) continue;
+                try {
+                    JSONArray rooms = new JSONObject(get(api.replaceAll("/+$", "") + "/lobby")).getJSONArray("rooms");
+                    for (int i = 0; i < rooms.length() && out.size() < 60; i++) {
+                        JSONObject r = rooms.getJSONObject(i);
+                        JSONArray players = r.optJSONArray("players");
+                        out.add(row("none", r.optString("name") + (r.optBoolean("hasPassword") ? " 🔒" : ""),
+                                r.optString("preferredGameName") + "  " + (players == null ? 0 : players.length()) + "/" + r.optInt("maxPlayers")));
+                    }
+                } catch (Exception e) {
+                    out.add(row("none", "Could not load " + api, String.valueOf(e.getMessage())));
+                }
+            }
+            if (out.isEmpty()) out.add(row("none", "No rooms", ""));
+            publicRooms = out;
+        }).start();
+    }
+
+    private static String get(String url) throws java.io.IOException {
+        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+        c.setConnectTimeout(6000);
+        c.setReadTimeout(8000);
+        c.setRequestProperty("api-version", "1");
+        try (InputStream in = c.getInputStream()) {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] b = new byte[8192];
+            for (int n; (n = in.read(b)) > 0 && out.size() < 4 << 20; ) out.write(b, 0, n);
+            return out.toString("UTF-8");
+        } finally {
+            c.disconnect();
+        }
     }
 
     private static void received(String line) {
@@ -138,18 +225,32 @@ public final class HubGame {
             lines = "";
         }
         HubCore c = core;
+        hosting = c != null && r.hosting();
         if (c != null) {
-            if (r.hosting()) c.host(r.port, r.count, r.max);
-            else c.unhost();
-            if (r.looking() && System.currentTimeMillis() - lookedAt > 4000) {
-                lookedAt = System.currentTimeMillis();
-                NET.execute(() -> {
-                    try {
-                        String found = c.look();
-                        UI.post(() -> { if (c == core) lines = found; });
-                    } catch (Exception e) { Log.w("pn-hub", "search: " + e); }
-                });
-            } else if (!r.looking()) {
+            if (r.hosting()) {
+                c.host(r.port, r.count, r.max);
+                status = c.listed() ? "Your room is listed on the hub" : "Listing your room…";
+            } else c.unhost();
+            // rooms are fetched all the time, not only while the game searches: a game such as MH Rise searches once and gives up at once
+            if (!in && !r.hosting()) {
+                if (System.currentTimeMillis() - lookedAt > 5000) {
+                    lookedAt = System.currentTimeMillis();
+                    NET.execute(() -> {
+                        try {
+                            String found = c.look();
+                            UI.post(() -> {
+                                if (c != core) return;
+                                lines = found;
+                                status = "Hub rooms for this game: " + c.rooms();
+                            });
+                        } catch (Exception e) {
+                            Log.w("pn-hub", "search: " + e);
+                            status = "Hub not reached: " + e.getMessage();
+                        }
+                    });
+                }
+                dev.peanuts.local.LocalGame.push();
+            } else {
                 lines = "";
                 c.stopLooking();
             }

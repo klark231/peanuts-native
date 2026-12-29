@@ -16,18 +16,13 @@ def edit(path, old, new):
     edits[path] = text.replace(old, new)
 
 J = "app/src/main/java/dev/peanuts/local/"
-edit(J + "LocalGame.java", "localHostsSafe(spec(rooms(), typed)); }",
-     "localHostsSafe(spec(rooms(), typed) + dev.peanuts.hub.HubGame.lines()); }")
+edit(J + "LocalGame.java", "private static void push() { dev.peanuts.Bridge.localHostsSafe(spec(rooms(), typed)); }",
+     "public static void push() { dev.peanuts.Bridge.localHostsSafe(spec(rooms(), typed) + dev.peanuts.hub.HubGame.lines()); }")
+edit(J + "LocalGame.java", 'if (was && !looking) dev.peanuts.Bridge.localHostsSafe("");',
+     'if (was && !looking) dev.peanuts.Bridge.localHostsSafe(dev.peanuts.hub.HubGame.lines());')
 edit(J + "LocalStart.java", "        if (ready) { LocalGame.start(a,",
      "        dev.peanuts.hub.HubGame.attach(a, titleId);\n        if (ready) { LocalGame.start(a,")
 M = "app/src/main/AndroidManifest.xml"
-edit(M, "    </application>", """        <activity android:name="dev.peanuts.hub.HubActivity" android:exported="true" android:label="Peanuts Hub">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity>
-    </application>""")
 edit(M, "    <application\n", '    <application\n        android:usesCleartextTraffic="true"\n')
 G = "app/build.gradle"
 edit(G, "def signStore = System.getenv('NX_SIGN_STORE')",
@@ -46,7 +41,8 @@ edit(T, 'LanAddress.of(getContext()) != null;', 'LanAddress.of(getContext()) != 
 edit(T, '+ resultBad + "\\n" + joined;', '+ resultBad + "\\n" + joined + dev.peanuts.hub.HubGame.key();')
 BACK = '        if (f != null) {\n            View back = at != null'
 edit(T, BACK, '''        if (!playing && !dev.peanuts.hub.HubGame.menu().isEmpty()) {
-            add(heading(c, "Online hub", null, "rooms"));
+            if (dev.peanuts.hub.HubGame.page() != 0) removeAllViews();
+            add(heading(c, dev.peanuts.hub.HubGame.heading(), null, "rooms"));
             for (String[] h : dev.peanuts.hub.HubGame.menu()) {
                 LinearLayout e = entry(c, "#", h[1], false, h[2]);
                 e.setFocusable(true);
@@ -62,6 +58,13 @@ edit(T, BACK, '''        if (!playing && !dev.peanuts.hub.HubGame.menu().isEmpty
             }
         }
 ''' + BACK)
+
+# co-op's first Scan waits for hosts the app listed (it only waited for DNS-SD ones), long enough for a link through the hub
+L = "engine/peanuts/coop/coop_ldn.c"
+edit(L, "#define SCAN_LINK_MS 500 ", "#define SCAN_LINK_MS 2500 ")
+edit(L, "#define BROWSE_GRACE_MS 1500 ", "#define BROWSE_GRACE_MS 3000 ")
+edit(L, "if (n->cfg.role == COOP_ROLE_AUTO && n->cfg.discovery && n->browse_t0", "if (n->cfg.role == COOP_ROLE_AUTO && n->browse_t0")
+edit(L, "int grace = n->cfg.role == COOP_ROLE_AUTO && n->cfg.discovery && now", "int grace = n->cfg.role == COOP_ROLE_AUTO && now")
 
 for path, text in edits.items():
     (repo / path).write_bytes(text.encode())

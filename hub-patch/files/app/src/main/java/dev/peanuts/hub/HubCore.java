@@ -239,6 +239,12 @@ public final class HubCore {
         }
     }
 
+    /** Whether the hub server lists this device's room now */
+    public boolean listed() { return control != null; }
+
+    /** How many of this game's rooms the last search found */
+    public int rooms() { synchronized (proxies) { return proxies.size(); } }
+
     // ---- the tunnel and chat
 
     private final class Tunnel {
