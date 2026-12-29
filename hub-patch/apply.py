@@ -41,6 +41,28 @@ edit(G, 'applicationId nxApp ? "dev.nxnative.android.$nxAppId" : \'dev.nxnative.
 # the packer finds the running game by process name; Android shows an app only its own processes
 edit("engine/peanuts/pack_worker/pack_worker.c", ' && strstr(cmd, "dev.nxnative.android")) found = 1;', ') found = 1;')
 
+T = "app/src/main/java/dev/peanuts/ingame/PlayersTab.java"
+edit(T, 'LanAddress.of(getContext()) != null;', 'LanAddress.of(getContext()) != null || dev.peanuts.hub.HubGame.online();')
+edit(T, '+ resultBad + "\\n" + joined;', '+ resultBad + "\\n" + joined + dev.peanuts.hub.HubGame.key();')
+BACK = '        if (f != null) {\n            View back = at != null'
+edit(T, BACK, '''        if (!playing && !dev.peanuts.hub.HubGame.menu().isEmpty()) {
+            add(heading(c, "Online hub", null, "rooms"));
+            for (String[] h : dev.peanuts.hub.HubGame.menu()) {
+                LinearLayout e = entry(c, "#", h[1], false, h[2]);
+                e.setFocusable(true);
+                e.setClickable(true);
+                e.setTag("hub:" + h[0]);
+                e.setContentDescription(h[1] + ". " + h[2]);
+                e.setOnClickListener(v -> {
+                    dev.peanuts.hub.HubGame.pick(c, h[0]);
+                    shownKey = null;
+                    read();
+                });
+                add(e);
+            }
+        }
+''' + BACK)
+
 for path, text in edits.items():
     (repo / path).write_bytes(text.encode())
 shutil.copytree(here / "files", repo, dirs_exist_ok=True)

@@ -57,7 +57,7 @@ public final class HubActivity extends Activity {
                     .putString("server", server.getText().toString()).putString("key", key.getText().toString())
                     .putString("nick", nick.getText().toString()).putString("api1", api1.getText().toString())
                     .putString("api2", api2.getText().toString()).commit();
-            Toast.makeText(this, "Saved. Restart the game to apply.", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "Saved.", Toast.LENGTH_LONG).show();
         });
         button("Reset to defaults", () -> {
             HubPrefs.get(this).edit().clear().commit();
@@ -68,7 +68,7 @@ public final class HubActivity extends Activity {
                 Toast.makeText(this, "Choose Public rooms or Mixed first.", Toast.LENGTH_SHORT).show();
                 return;
             }
-            browse(api1.getText().toString().trim(), api2.getText().toString().trim());
+            browse(this, api1.getText().toString().trim(), api2.getText().toString().trim());
         });
         label("Public rooms are Citra/Azahar (3DS) rooms: you can look, but a Switch game cannot join them.");
     }
@@ -95,8 +95,8 @@ public final class HubActivity extends Activity {
         page.addView(b);
     }
 
-    private void browse(String... apis) {
-        AlertDialog d = new AlertDialog.Builder(this).setTitle("Public rooms").setMessage("Loading…").setPositiveButton("Close", null).show();
+    static void browse(Activity a, String... apis) {
+        AlertDialog d = new AlertDialog.Builder(a).setTitle("Public rooms").setMessage("Loading…").setPositiveButton("Close", null).show();
         new Thread(() -> {
             StringBuilder out = new StringBuilder();
             for (String api : apis) {
@@ -117,7 +117,7 @@ public final class HubActivity extends Activity {
                 }
                 out.append('\n');
             }
-            runOnUiThread(() -> { if (d.isShowing()) d.setMessage(out.toString()); });
+            a.runOnUiThread(() -> { if (d.isShowing()) d.setMessage(out.toString()); });
         }).start();
     }
 
