@@ -67,7 +67,7 @@ jobs:
       - name: Large tables
         run: python scripts/tables.py get
       - name: On-device packer
-        run: zsh packer/android/build.sh "$RUNNER_TEMP/work"
+        run: zsh scripts/ondevice-stage.sh "$RUNNER_TEMP/work"
       - name: Signing key
         env:
           KS: ${{ secrets.SIGN_KEYSTORE_B64 }}
