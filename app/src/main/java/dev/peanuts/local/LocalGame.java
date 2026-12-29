@@ -117,7 +117,7 @@ public final class LocalGame {
         main.postDelayed(TICK, POLL_MS);
     }
 
-    private static void push() { dev.peanuts.Bridge.localHostsSafe(spec(rooms(), typed)); }
+    private static void push() { dev.peanuts.Bridge.localHostsSafe(spec(rooms(), typed) + dev.peanuts.hub.HubGame.lines()); }
 
     /**
      * The node's host lines (Bridge.localHosts, peanuts_local.h): "&lt;name&gt;\t&lt;a.b.c.d&gt;\t&lt;port&gt;", first each typed room (named "code" and

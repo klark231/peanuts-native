@@ -278,6 +278,7 @@ public final class LocalStart {
             ready = false;
             return;
         }
+        dev.peanuts.hub.HubGame.attach(a, titleId);
         if (ready) { LocalGame.start(a, new Host(titleId, null, null, mods, nickname(a, startUser), uid)); return; }   // lock and beacon while in a room (LocalGame)
         wifiLock(a);
         if (run.host) beaconStart(a, new Host(titleId, null, null, mods, nickname(a, startUser), uid));
