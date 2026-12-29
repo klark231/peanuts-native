@@ -34,7 +34,7 @@ edit(G, "def signStore = System.getenv('NX_SIGN_STORE')",
      "def nxFork = providers.gradleProperty('nxFork').getOrElse('false') == 'true'   // a fork's own signed build\ndef signStore = System.getenv('NX_SIGN_STORE')")
 edit(G, "if (nxRelease) live {", "if (nxRelease || nxFork) live {")
 edit(G, "debuggable !nxRelease ", "debuggable !(nxRelease || nxFork) ")
-edit(G, "signingConfig nxRelease ?", "signingConfig (nxRelease || nxFork) ?")
+edit(G, "signingConfig nxRelease ?", "signingConfig = (nxRelease || nxFork) ?")
 
 edit(G, 'applicationId nxApp ? "dev.nxnative.android.$nxAppId" : \'dev.nxnative.android\'',
      'applicationId providers.gradleProperty(\'nxPackage\').getOrElse(nxApp ? "dev.nxnative.android.$nxAppId" : \'dev.nxnative.android\')')
