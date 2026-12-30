@@ -42,8 +42,11 @@ edit(T, '+ resultBad + "\\n" + joined;', '+ resultBad + "\\n" + joined + dev.pea
 BACK = '        if (f != null) {\n            View back = at != null'
 edit(T, BACK, '''        if (!playing && !dev.peanuts.hub.HubGame.menu().isEmpty()) {
             if (dev.peanuts.hub.HubGame.page() != 0) removeAllViews();
-            add(heading(c, dev.peanuts.hub.HubGame.heading(), null, "rooms"));
             for (String[] h : dev.peanuts.hub.HubGame.menu()) {
+                if (h[0].equals("head")) {
+                    add(heading(c, h[1], null, "rooms"));
+                    continue;
+                }
                 LinearLayout e = entry(c, "#", h[1], false, h[2]);
                 e.setFocusable(true);
                 e.setClickable(true);
@@ -85,6 +88,15 @@ for path in ("packer/android/build.sh", "engine/peanuts/pack_worker/build.sh", "
              "packer/dmsh_xlate_android/build_spirv_tools.sh"):
     text = edits.get(path) or (repo / path).read_bytes().decode()
     edits[path] = text.replace("aarch64-linux-android33", "aarch64-linux-android31").replace("ANDROID_PLATFORM=android-33", "ANDROID_PLATFORM=android-31")
+
+# OpenPak: sign in at a game's start; the host trusts OpenPak's CA and hands the game OpenPak's own id_token
+edit("app/src/main/java/dev/peanuts/app/GameActivity.java", '            String[] args = {"nxhost", packDir.getPath()};',
+     '            dev.peanuts.hub.OpenPakLaunch.env(this, id, pack.version, env);\n            String[] args = {"nxhost", packDir.getPath()};')
+edit("engine/peanuts/net/pn_trust.c", "mbedtls_x509_crt_parse(&g_nextendo, (const unsigned char *)pn_nextendo_ca_pem, sizeof pn_nextendo_ca_pem);\n",
+     'mbedtls_x509_crt_parse(&g_nextendo, (const unsigned char *)pn_nextendo_ca_pem, sizeof pn_nextendo_ca_pem);\n'
+     '    { const char *ca = getenv("PN_NEXTENDO_CA"); if (ca && *ca) mbedtls_x509_crt_parse_file(&g_nextendo, ca); }\n')
+edit("engine/peanuts/net/pn_account.c", "char *t = malloc(8192); int k = t ? make_token(t, 8192) : -1;",
+     'const char *op = getenv("PN_NEXTENDO_IDTOKEN");\n    char *t = malloc(8192); int k = !t ? -1 : op && *op ? snprintf(t, 8192, "%s", op) : make_token(t, 8192);\n    if (k >= 8192) k = -1;')
 
 for path, text in edits.items():
     (repo / path).write_bytes(text.encode())

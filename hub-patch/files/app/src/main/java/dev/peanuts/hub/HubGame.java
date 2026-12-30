@@ -57,6 +57,71 @@ public final class HubGame {
 
     private static volatile YuzuBridge yuzu;
     private static volatile String roomState = "", joinedRoom = "";
+    private static volatile String accountState = "";
+    private static volatile boolean accountBusy;
+
+    static OpenPak openPak(Context c) {
+        android.content.SharedPreferences p = c.getApplicationContext().getSharedPreferences("peanuts_openpak", Context.MODE_MULTI_PROCESS);
+        return new OpenPak(new OpenPak.Store() {
+            public String get(String k) { return p.getString(k, ""); }
+            public void put(String k, String v) { p.edit().putString(k, v).commit(); }
+        }, OpenPak.SITE);
+    }
+
+    private static void accountRows(Activity a, List<String[]> rows) {
+        rows.add(row("back", "Back", "To Players"));
+        rows.add(row("head", "OpenPak account", ""));
+        boolean in = openPak(a).signedIn();
+        String name = a.getSharedPreferences("peanuts_openpak", Context.MODE_MULTI_PROCESS).getString("nickname", "");
+        rows.add(row("none", !in ? "Not signed in" : name.isEmpty() ? "Signed in" : "Signed in as " + name, accountState));
+        if (!in) rows.add(row("op:in", "Sign in", "Email and password; the password is not kept"));
+        else {
+            rows.add(row("op:check", "Test the game sign-in", "Device sign-in and account link"));
+            rows.add(row("op:out", "Sign out", "Forgets this phone's sign-in"));
+        }
+        rows.add(row("head", "Games", ""));
+        rows.add(row("op:games", "Play online with OpenPak: " + (OpenPakLaunch.on(a) ? "On" : "Off"), "Applies when a game next starts"));
+        String last = OpenPakLaunch.last(a);
+        if (!last.isEmpty()) rows.add(row("none", "Last game start", last));
+    }
+
+    /** Runs the sign-in (when email is given) and then the device chain, off the UI thread */
+    private static void account(Context c, String email, String password) {
+        if (accountBusy) return;
+        accountBusy = true;
+        accountState = "Working…";
+        OpenPak op = openPak(c);
+        new Thread(() -> {
+            try {
+                if (email != null) op.signIn(email, password);
+                op.connect();
+                accountState = "Game sign-in works";
+            } catch (Exception e) {
+                Log.w("pn-hub", "openpak: " + e);
+                accountState = String.valueOf(e.getMessage());
+            }
+            accountBusy = false;
+        }).start();
+    }
+
+    private static void signInDialog(Context c) {
+        LinearLayout box = new LinearLayout(c);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(48, 16, 48, 0);
+        EditText email = new EditText(c);
+        email.setSingleLine(true);
+        email.setHint("Email");
+        email.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
+        box.addView(email);
+        EditText password = new EditText(c);
+        password.setSingleLine(true);
+        password.setHint("Password");
+        password.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        box.addView(password);
+        new AlertDialog.Builder(c).setTitle("Sign in to OpenPak").setView(box)
+                .setPositiveButton("Sign in", (d, w) -> account(c, email.getText().toString().trim(), password.getText().toString()))
+                .setNegativeButton("Cancel", null).show();
+    }
     private static volatile boolean joining;
 
     /** Whether the hub is on: the menu then does not ask for Wi-Fi */
@@ -78,7 +143,7 @@ public final class HubGame {
     /** 0: the hub's part under the Players tab; else a page of its own there */
     public static int page() { return page; }
 
-    public static String heading() { return page == 1 ? "Hub settings" : page == 2 ? "Yuzu rooms" : "Online hub"; }
+    public static String heading() { return ""; }
 
     private static String[] row(String id, String title, String sub) { return new String[] {id, title, sub}; }
 
@@ -88,8 +153,10 @@ public final class HubGame {
         Activity a = activity;
         if (a == null) return rows;
         int mode = HubPrefs.mode(a);
-        if (page == 1) {
+        if (page == 3) accountRows(a, rows);
+        else if (page == 1) {
             rows.add(row("back", "Back", "To Players"));
+            rows.add(row("head", "Hub settings", ""));
             rows.add(row("set:server", "Hub server", HubPrefs.value(a, "server", HubPrefs.SERVER)));
             rows.add(row("set:key", "Matchmaking key", HubPrefs.value(a, "key", "").isEmpty() ? "None: public" : "Set"));
             rows.add(row("set:nick", "Chat name", HubPrefs.value(a, "nick", Build.MODEL)));
@@ -97,6 +164,7 @@ public final class HubGame {
             rows.add(row("reset", "Reset to defaults", "Server, key, name and web API"));
         } else if (page == 2) {
             rows.add(row("back", "Back", "To Players"));
+            rows.add(row("head", "Yuzu rooms", ""));
             rows.add(row("rooms", "Refresh", roomState.isEmpty() ? "Tap a room to join it" : roomState));
             YuzuBridge y = yuzu;
             if (y != null) rows.add(row("leave", "Leave " + joinedRoom, "Games found in it: " + y.found()));
@@ -107,12 +175,17 @@ public final class HubGame {
                 else rows.add(r);
             }
         } else {
+            rows.add(row("head", "Online hub", ""));
             rows.add(row("mode", "Online mode: " + MODES[mode], mode == HubPrefs.ROOMS ? "Tap to change" : hosting ? status : "Tap to change. " + status));
+            rows.add(row("settings", "Hub settings", "Server, key, name, web API"));
+            rows.add(row("head", "Chat", ""));
             rows.add(row("overlay", "Chat overlay: " + (overlayOn(a) ? "On" : "Off"), "Room chat shown over the game"));
             if (mode != HubPrefs.ROOMS)
                 rows.add(row("chat", "Room chat", wasInRoom ? "Send a message" : "Join or host a hub room first"));
+            if (mode != HubPrefs.HUB) rows.add(row("head", "Rooms", ""));
             if (mode != HubPrefs.HUB) rows.add(row("rooms", "Yuzu rooms", yuzu == null ? "Join a room" : "In " + joinedRoom));
-            rows.add(row("settings", "Hub settings", "Server, key, name, web API"));
+            rows.add(row("head", "Accounts", ""));
+            rows.add(row("openpak", "OpenPak account", openPak(a).signedIn() ? "Signed in" : "Sign in"));
         }
         return rows;
     }
@@ -133,6 +206,14 @@ public final class HubGame {
             HIDE.run();
         } else if (id.equals("chat")) chat(c);
         else if (id.equals("settings")) page = 1;
+        else if (id.equals("openpak")) page = 3;
+        else if (id.equals("op:in")) signInDialog(c);
+        else if (id.equals("op:check")) account(c, null, null);
+        else if (id.equals("op:games")) OpenPakLaunch.toggle(c);
+        else if (id.equals("op:out")) {
+            openPak(c).signOut();
+            accountState = "";
+        }
         else if (id.equals("back")) page = 0;
         else if (id.equals("rooms")) {
             page = 2;
