@@ -64,6 +64,12 @@ jobs:
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
           rustup target add aarch64-linux-android
           pip install "capstone>=5,<6" lz4 zbic==1.0.1.post1
+      - name: Yuzu room client
+        run: |
+          cargo install cargo-ndk --locked
+          cd hubroom
+          cargo ndk -t arm64-v8a -P 29 -o ../app/src/main/jniLibs build --release
+          test -f ../app/src/main/jniLibs/arm64-v8a/libhubroom.so
       - name: Large tables
         run: python scripts/tables.py get
       - name: On-device packer

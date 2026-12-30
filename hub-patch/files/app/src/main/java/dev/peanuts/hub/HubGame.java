@@ -36,7 +36,7 @@ public final class HubGame {
     private static final Handler UI = new Handler(Looper.getMainLooper());
     private static final ExecutorService NET = Executors.newSingleThreadExecutor();
     private static final List<String> LOG = new ArrayList<>();
-    private static final String[] MODES = {"Hub server", "Public rooms only (hub off)", "Mixed"};
+    private static final String[] MODES = {"Hub server", "Yuzu rooms (hub off)", "Mixed"};
     private static Activity activity;
     private static HubCore core;
     private static String title, config;
@@ -50,7 +50,14 @@ public final class HubGame {
     private static final Runnable HIDE = () -> { if (overlay != null) overlay.setVisibility(android.view.View.GONE); };
 
     /** The hub rooms' host lines, added to the ones the co-op node gets while the game looks */
-    public static String lines() { return lines; }
+    public static String lines() {
+        YuzuBridge y = yuzu;
+        return y == null ? lines : lines + y.lines();
+    }
+
+    private static volatile YuzuBridge yuzu;
+    private static volatile String roomState = "", joinedRoom = "";
+    private static volatile boolean joining;
 
     /** Whether the hub is on: the menu then does not ask for Wi-Fi */
     public static boolean online() { return activity != null && HubPrefs.mode(activity) != HubPrefs.ROOMS; }
@@ -71,7 +78,7 @@ public final class HubGame {
     /** 0: the hub's part under the Players tab; else a page of its own there */
     public static int page() { return page; }
 
-    public static String heading() { return page == 1 ? "Hub settings" : page == 2 ? "Public rooms" : "Online hub"; }
+    public static String heading() { return page == 1 ? "Hub settings" : page == 2 ? "Yuzu rooms" : "Online hub"; }
 
     private static String[] row(String id, String title, String sub) { return new String[] {id, title, sub}; }
 
@@ -86,20 +93,26 @@ public final class HubGame {
             rows.add(row("set:server", "Hub server", HubPrefs.value(a, "server", HubPrefs.SERVER)));
             rows.add(row("set:key", "Matchmaking key", HubPrefs.value(a, "key", "").isEmpty() ? "None: public" : "Set"));
             rows.add(row("set:nick", "Chat name", HubPrefs.value(a, "nick", Build.MODEL)));
-            rows.add(row("set:api1", "Web API 1", HubPrefs.value(a, "api1", HubPrefs.API1)));
-            rows.add(row("set:api2", "Web API 2", HubPrefs.value(a, "api2", HubPrefs.API2)));
-            rows.add(row("reset", "Reset to defaults", "Server, key, name and web APIs"));
+            rows.add(row("set:yuzu_api", "Yuzu web API", HubPrefs.value(a, "yuzu_api", HubPrefs.API)));
+            rows.add(row("reset", "Reset to defaults", "Server, key, name and web API"));
         } else if (page == 2) {
             rows.add(row("back", "Back", "To Players"));
-            rows.add(row("rooms", "Refresh", "3DS (Citra/Azahar) rooms, browse only"));
-            rows.addAll(publicRooms);
+            rows.add(row("rooms", "Refresh", roomState.isEmpty() ? "Tap a room to join it" : roomState));
+            YuzuBridge y = yuzu;
+            if (y != null) rows.add(row("leave", "Leave " + joinedRoom, "Games found in it: " + y.found()));
+            String last = HubPrefs.value(a, "last_room", "");
+            int top = rows.size();
+            for (String[] r : publicRooms) {
+                if (!last.isEmpty() && r[0].equals("join:" + last)) rows.add(top, row(r[0], "★ " + r[1], r[2]));
+                else rows.add(r);
+            }
         } else {
             rows.add(row("mode", "Online mode: " + MODES[mode], mode == HubPrefs.ROOMS ? "Tap to change" : hosting ? status : "Tap to change. " + status));
             rows.add(row("overlay", "Chat overlay: " + (overlayOn(a) ? "On" : "Off"), "Room chat shown over the game"));
             if (mode != HubPrefs.ROOMS)
                 rows.add(row("chat", "Room chat", wasInRoom ? "Send a message" : "Join or host a hub room first"));
-            if (mode != HubPrefs.HUB) rows.add(row("rooms", "Public rooms", "3DS rooms, browse only"));
-            rows.add(row("settings", "Hub settings", "Server, key, name, web APIs"));
+            if (mode != HubPrefs.HUB) rows.add(row("rooms", "Yuzu rooms", yuzu == null ? "Join a room" : "In " + joinedRoom));
+            rows.add(row("settings", "Hub settings", "Server, key, name, web API"));
         }
         return rows;
     }
@@ -123,20 +136,74 @@ public final class HubGame {
         else if (id.equals("back")) page = 0;
         else if (id.equals("rooms")) {
             page = 2;
-            fetchRooms(HubPrefs.value(a, "api1", HubPrefs.API1), HubPrefs.value(a, "api2", HubPrefs.API2));
-        } else if (id.equals("reset")) {
-            HubPrefs.get(c).edit().remove("server").remove("key").remove("nick").remove("api1").remove("api2").commit();
+            fetchRooms(HubPrefs.value(a, "yuzu_api", HubPrefs.API));
+        } else if (id.equals("leave")) leaveRoom();
+        else if (id.startsWith("join:")) askPassword(c, id.substring(5));
+        else if (id.equals("reset")) {
+            HubPrefs.get(c).edit().remove("server").remove("key").remove("nick").remove("yuzu_api").commit();
         } else if (id.startsWith("set:")) edit(c, id.substring(4));
     }
 
     private static void edit(Context c, String name) {
-        String def = name.equals("server") ? HubPrefs.SERVER : name.equals("api1") ? HubPrefs.API1 : name.equals("api2") ? HubPrefs.API2 : "";
+        String def = name.equals("server") ? HubPrefs.SERVER : name.equals("yuzu_api") ? HubPrefs.API : "";
         EditText in = new EditText(c);
         in.setSingleLine(true);
         in.setText(HubPrefs.value(c, name, def));
         new AlertDialog.Builder(c).setTitle(name.equals("server") ? "Hub server (host or host:port)" : name).setView(in)
                 .setPositiveButton("Save", (d, w) -> HubPrefs.get(c).edit().putString(name, in.getText().toString()).commit())
                 .setNegativeButton("Cancel", null).show();
+    }
+
+    private static void askPassword(Context c, String address) {
+        boolean locked = false;
+        String name = address;
+        for (String[] r : publicRooms)
+            if (r[0].equals("join:" + address)) {
+                locked = r[1].endsWith("🔒");
+                name = r[1].replace(" 🔒", "");
+            }
+        String room = name;
+        if (!locked) {
+            join(c, address, room, "");
+            return;
+        }
+        EditText in = new EditText(c);
+        in.setSingleLine(true);
+        in.setText(HubPrefs.value(c, "pw:" + address, ""));
+        new AlertDialog.Builder(c).setTitle("Password for " + room).setView(in)
+                .setPositiveButton("Join", (d, w) -> join(c, address, room, in.getText().toString()))
+                .setNegativeButton("Cancel", null).show();
+    }
+
+    private static void join(Context c, String address, String name, String password) {
+        if (joining) return;
+        joining = true;
+        leaveRoom();
+        roomState = "Joining " + name + "…";
+        Context app = c.getApplicationContext();
+        String nick = HubPrefs.value(c, "nick", Build.MODEL), id = title;
+        new Thread(() -> {
+            try {
+                String answer = RoomNative.join(address, nick, password, "Peanuts " + id, Long.parseUnsignedLong(id, 16));
+                if (answer.startsWith("ok ")) {
+                    byte[] a = java.net.InetAddress.getByName(answer.substring(3)).getAddress();
+                    yuzu = new YuzuBridge(new RoomNative(), java.nio.ByteBuffer.wrap(a).getInt());
+                    joinedRoom = name;
+                    roomState = "Joined. Host or search in the game's local play.";
+                    HubPrefs.get(app).edit().putString("last_room", address).putString("pw:" + address, password).commit();
+                } else roomState = answer;
+            } catch (Exception | UnsatisfiedLinkError e) {
+                roomState = "Could not join: " + e.getMessage();
+            }
+            joining = false;
+        }).start();
+    }
+
+    private static void leaveRoom() {
+        YuzuBridge y = yuzu;
+        yuzu = null;
+        roomState = "";
+        if (y != null) y.close();
     }
 
     private static void fetchRooms(String... apis) {
@@ -149,10 +216,10 @@ public final class HubGame {
                 if (api.isEmpty()) continue;
                 try {
                     JSONArray rooms = new JSONObject(get(api.replaceAll("/+$", "") + "/lobby")).getJSONArray("rooms");
-                    for (int i = 0; i < rooms.length() && out.size() < 60; i++) {
+                    for (int i = 0; i < rooms.length() && out.size() < 80; i++) {
                         JSONObject r = rooms.getJSONObject(i);
                         JSONArray players = r.optJSONArray("players");
-                        out.add(row("none", r.optString("name") + (r.optBoolean("hasPassword") ? " 🔒" : ""),
+                        out.add(row("join:" + r.optString("address") + ":" + r.optInt("port"), r.optString("name") + (r.optBoolean("hasPassword") ? " 🔒" : ""),
                                 r.optString("preferredGameName") + "  " + (players == null ? 0 : players.length()) + "/" + r.optInt("maxPlayers")));
                     }
                 } catch (Exception e) {
@@ -203,6 +270,7 @@ public final class HubGame {
     private static void tick() {
         Activity a = activity;
         if (a == null || a.isDestroyed()) {
+            leaveRoom();
             if (core != null) core.close();
             core = null;
             config = null;
@@ -249,12 +317,21 @@ public final class HubGame {
                         }
                     });
                 }
-                dev.peanuts.local.LocalGame.push();
             } else {
                 lines = "";
                 c.stopLooking();
             }
         }
+        YuzuBridge y = yuzu;
+        if (y != null && y.alive()) {
+            if (r.hosting()) y.host(r.port);
+            else y.unhost();
+        }
+        if (y != null && !y.alive()) {
+            leaveRoom();
+            roomState = "The room closed the connection";
+        }
+        if ((c != null || yuzu != null) && !in && !r.hosting()) dev.peanuts.local.LocalGame.push();
         UI.postDelayed(HubGame::tick, 1000);
     }
 

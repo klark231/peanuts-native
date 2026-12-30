@@ -7,7 +7,7 @@ import android.content.SharedPreferences;
 final class HubPrefs {
     static final int HUB = 0, ROOMS = 1, MIXED = 2;
     static final String SERVER = "hunterhubid-gu-hub.duckdns.org";
-    static final String API1 = "http://88.198.47.46:5000", API2 = "http://3ds.mgn.pub:3000";
+    static final String API = "https://api.ynet-fun.xyz";
 
     static SharedPreferences get(Context c) { return c.getSharedPreferences("peanuts_hub", Context.MODE_MULTI_PROCESS); }
 

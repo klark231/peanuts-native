@@ -66,6 +66,10 @@ edit(L, "#define BROWSE_GRACE_MS 1500 ", "#define BROWSE_GRACE_MS 3000 ")
 edit(L, "if (n->cfg.role == COOP_ROLE_AUTO && n->cfg.discovery && n->browse_t0", "if (n->cfg.role == COOP_ROLE_AUTO && n->browse_t0")
 edit(L, "int grace = n->cfg.role == COOP_ROLE_AUTO && n->cfg.discovery && now", "int grace = n->cfg.role == COOP_ROLE_AUTO && now")
 
+# the crossplay translator joins the local game as a station: it cannot know the room's passphrase (loopback only)
+edit(L, "if (sec_hash != n->sec_hash || n->policy == 1)",
+     "if ((sec_hash != n->sec_hash && !(c->platform == 0xE5 && c->peer_ip == 0x7F000001u)) || n->policy == 1)")
+
 for path, text in edits.items():
     (repo / path).write_bytes(text.encode())
 shutil.copytree(here / "files", repo, dirs_exist_ok=True)
