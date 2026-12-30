@@ -70,6 +70,15 @@ edit(L, "int grace = n->cfg.role == COOP_ROLE_AUTO && n->cfg.discovery && now", 
 edit(L, "if (sec_hash != n->sec_hash || n->policy == 1)",
      "if ((sec_hash != n->sec_hash && !(c->platform == 0xE5 && c->peer_ip == 0x7F000001u)) || n->policy == 1)")
 
+# MH Rise 16.0.1 (mhrise-recomp's build) is not in the profile: the game was told it is version 1.0.0
+V = "engine/host/hle_sdk16.c"
+edit(V, '''    memset(v, 0, 16); strlcpy(v, ver, 16);
+}
+''', '''    for (int i = 0; i < g_nmod; i++) if (!strcmp(g_mod[i].name, "main") && !strncasecmp(g_mod[i].build_id, "55d50ca1805e9c5b", 16)) ver = "16.0.1";
+    memset(v, 0, 16); strlcpy(v, ver, 16);
+}
+''')
+
 for path, text in edits.items():
     (repo / path).write_bytes(text.encode())
 shutil.copytree(here / "files", repo, dirs_exist_ok=True)
