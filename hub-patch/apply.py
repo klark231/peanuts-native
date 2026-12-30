@@ -98,6 +98,12 @@ edit("engine/peanuts/net/pn_trust.c", "mbedtls_x509_crt_parse(&g_nextendo, (cons
 edit("engine/peanuts/net/pn_account.c", "char *t = malloc(8192); int k = t ? make_token(t, 8192) : -1;",
      'const char *op = getenv("PN_NEXTENDO_IDTOKEN");\n    char *t = malloc(8192); int k = !t ? -1 : op && *op ? snprintf(t, 8192, "%s", op) : make_token(t, 8192);\n    if (k >= 8192) k = -1;')
 
+# the built-in certificate calls, appended to the online TLS file
+B = "engine/peanuts/net/pn_ssl.c"
+text = edits.get(B) or (repo / B).read_bytes().decode()
+if "pn_bi_info" not in text:
+    edits[B] = text + (here / "files" / "pn_builtin.inc").read_text()
+
 for path, text in edits.items():
     (repo / path).write_bytes(text.encode())
 shutil.copytree(here / "files", repo, dirs_exist_ok=True)
