@@ -87,7 +87,8 @@ final class OpenPak {
             Reply a = console(AAUTH, "/v5/application_auth_token", device, FORM,
                     form("application_id", application.toLowerCase(Locale.ROOT), "application_version", String.format("%08x", version)));
             bound = field(a.body, "application_auth_token");
-            if (bound.isEmpty()) game.refusal = "OpenPak refused this game version (HTTP " + a.status + ")";
+            if (bound.isEmpty()) game.refusal = field(a.body, "code").equals("0111") ? "OpenPak only takes the latest version of this game: update to it"
+                    : "OpenPak refused the game: HTTP " + a.status + " code " + field(a.body, "code");
         }
         String app = field(console(BAAS, "/1.0.0/application/token", null, FORM,
                 form("assertion", device, "grant_type", "urn:ietf:params:oauth:grant-type:token-exchange")).ok("Application token").body, "accessToken");

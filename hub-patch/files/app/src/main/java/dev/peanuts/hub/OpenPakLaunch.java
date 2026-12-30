@@ -26,8 +26,12 @@ public final class OpenPakLaunch {
         if (!on(c) || !HubGame.openPak(c).signedIn()) return;
         long version = 0;
         try { version = Long.parseLong(packVersion.trim()); } catch (RuntimeException ignored) { }
-        // a merged folder dump says version 0; MH Rise's supported dump here is 16.0.1, release 33
-        if (version == 0 && titleId.equalsIgnoreCase("0100B04011742000")) version = 33 * 65536;
+        // a merged folder dump says version 0: tell MH Rise's two known updates apart by the build that runs
+        if (version == 0 && titleId.equalsIgnoreCase("0100B04011742000"))
+            for (String l : env) {
+                if (l.startsWith("PN_BUILD_ID=55D50CA1805E9C5B")) version = 33 * 65536;        // 16.0.1
+                else if (l.startsWith("PN_BUILD_ID=C9A3DD77")) version = 34 * 65536;           // 16.0.2
+            }
         long v = version;
         OpenPak.Game[] game = {null};
         String[] failed = {"OpenPak did not answer in time"};
