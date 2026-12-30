@@ -104,6 +104,20 @@ text = edits.get(B) or (repo / B).read_bytes().decode()
 if "pn_bi_info" not in text:
     edits[B] = text + (here / "files" / "pn_builtin.inc").read_text()
 
+# the inline keyboard waits for the text on its own thread: the game keeps running (and its online session alive) while you type
+K = "engine/host/hle_swkbd.c"
+text = edits.get(K) or (repo / K).read_bytes().decode()
+if "ikb_job" not in text:
+    calc = 'HLE_FORCE("_ZN2nn5swkbd14InlineKeyboard4CalcEv"'
+    start = '    if (!ask) return i >= 0 ? g_ikb[i].state : 0;\n'
+    end = '    LOG("swkbd: inline keyboard %p \u2192 %s'
+    if text.count(calc) != 1 or text.count(start) != 1 or text.count(end) != 1:
+        sys.exit("STOP: upstream changed the inline keyboard. Nothing was modified.")
+    a, b = text.index(start), text.index(end)
+    text = text[:a] + (here / "files" / "ikb_calc.inc").read_text() + text[b:]
+    c = text.index(calc)
+    edits[K] = text[:c] + (here / "files" / "ikb_job.inc").read_text() + text[c:]
+
 for path, text in edits.items():
     (repo / path).write_bytes(text.encode())
 shutil.copytree(here / "files", repo, dirs_exist_ok=True)
