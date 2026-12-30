@@ -79,6 +79,13 @@ edit(V, '''    memset(v, 0, 16); strlcpy(v, ver, 16);
 }
 ''')
 
+# Android 12: lift the launch block and build the phone-side native pieces for API 31 (experimental)
+edit("app/src/main/java/dev/peanuts/app/Readiness.java", 'new Req(true, "android.sdk", "33", ', 'new Req(true, "android.sdk", "31", ')
+for path in ("packer/android/build.sh", "engine/peanuts/pack_worker/build.sh", "packer/dmsh_xlate_android/build.sh",
+             "packer/dmsh_xlate_android/build_spirv_tools.sh"):
+    text = edits.get(path) or (repo / path).read_bytes().decode()
+    edits[path] = text.replace("aarch64-linux-android33", "aarch64-linux-android31").replace("ANDROID_PLATFORM=android-33", "ANDROID_PLATFORM=android-31")
+
 for path, text in edits.items():
     (repo / path).write_bytes(text.encode())
 shutil.copytree(here / "files", repo, dirs_exist_ok=True)
