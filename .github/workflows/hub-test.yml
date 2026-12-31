@@ -1,0 +1,66 @@
+name: hub-test
+on:
+  push:
+    branches: [trace]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency: hub-test
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    defaults:
+      run:
+        working-directory: src
+    steps:
+      - uses: actions/checkout@v4
+        with: {path: fork}
+      - uses: actions/checkout@v4
+        with: {repository: igawa6/peanuts-native, path: src}
+      - name: Put the hub patches on top
+        run: python3 ../fork/hub-patch/apply.py .
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: '17'}
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.14'}
+      - uses: actions/setup-dotnet@v4
+        with: {dotnet-version: '10.0.x'}
+      - name: Tools
+        run: |
+          sudo rm -rf /usr/share/swift /opt/ghc /usr/local/.ghcup
+          sudo apt-get update && sudo apt-get install -y zsh ninja-build patch
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358" "cmake;3.22.1" >/dev/null || true
+          test -d "$ANDROID_HOME/ndk/28.2.13676358"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+          rustup target add aarch64-linux-android
+          pip install "capstone>=5,<6" lz4 zbic==1.0.1.post1
+      - name: Yuzu room client
+        run: |
+          cargo install cargo-ndk --locked
+          cd hubroom
+          cargo ndk -t arm64-v8a -P 29 -o ../app/src/main/jniLibs build --release
+          test -f ../app/src/main/jniLibs/arm64-v8a/libhubroom.so
+      - name: Large tables
+        run: python scripts/tables.py get
+      - name: On-device packer
+        run: zsh scripts/ondevice-stage.sh "$RUNNER_TEMP/work"
+      - name: Signing key
+        env:
+          KS: ${{ secrets.SIGN_KEYSTORE_B64 }}
+        run: |
+          test -n "$KS" || { echo "SIGN_KEYSTORE_B64 secret is missing"; exit 1; }
+          echo "$KS" | base64 -d > "$RUNNER_TEMP/release.jks"
+      - name: APK (signed release build, test package name)
+        env:
+          NX_SIGN_STORE: ${{ runner.temp }}/release.jks
+          NX_SIGN_ALIAS: ${{ secrets.SIGN_ALIAS }}
+          NX_SIGN_PASS: ${{ secrets.SIGN_PASS }}
+        run: |
+          cd app
+          sh ./gradlew apk -PnxFork=true -PnxApp=peanuts -PnxAppId=hub -PnxPackage=dev.nxnative.android.trace \
+            -PnxLabel="Peanuts Trace" -PnxVersion="$(cat ../VERSION)" \
+            -PnxVersionCode=$((1000 + GITHUB_RUN_NUMBER)) -PnxPackStage="$RUNNER_TEMP/work/stage"
+          mkdir -p ../../dist && cp out/nxnative-android-peanuts.apk ../../dist/peanuts-trace.apk
+      - uses: actions/upload-artifact@v4
+        with: {name: peanuts-trace-apk, path: dist/peanuts-trace.apk, retention-days: 7}

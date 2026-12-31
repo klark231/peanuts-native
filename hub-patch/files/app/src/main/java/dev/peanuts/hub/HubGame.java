@@ -81,6 +81,8 @@ public final class HubGame {
         }
         rows.add(row("head", "Games", ""));
         rows.add(row("op:games", "Play online", "Applies when a game next starts"));
+        rows.add(row("op:latest", "Spoof 16.0.2", "Sends 16.0.2 to OpenPak. Next start"));
+        rows.add(row("op:trace", "Network trace", "For bug reports. Makes a big log"));
         String last = OpenPakLaunch.last(a);
         if (!last.isEmpty()) rows.add(row("none", "Last game start", last));
     }
@@ -197,10 +199,12 @@ public final class HubGame {
     public static void mode(Context c, int m) { HubPrefs.get(c).edit().putInt("mode", m).commit(); }
 
     /** The rows drawn with a switch, and how each stands */
-    public static boolean isSwitch(String id) { return id.equals("overlay") || id.equals("op:games"); }
+    public static boolean isSwitch(String id) { return id.equals("overlay") || id.equals("op:games") || id.equals("op:trace") || id.equals("op:latest"); }
 
     public static boolean isOn(Context c, String id) {
         if (id.equals("overlay")) return overlayOn(c);
+        if (id.equals("op:latest")) return OpenPakLaunch.asLatest(c);
+        if (id.equals("op:trace")) return OpenPakLaunch.trace(c);
         return id.equals("op:games") && OpenPakLaunch.on(c);
     }
 
@@ -250,6 +254,8 @@ public final class HubGame {
         else if (id.equals("op:in")) signInDialog(c);
         else if (id.equals("op:check")) account(c, null, null);
         else if (id.equals("op:games")) OpenPakLaunch.toggle(c);
+        else if (id.equals("op:trace")) OpenPakLaunch.toggleTrace(c);
+        else if (id.equals("op:latest")) OpenPakLaunch.toggleAsLatest(c);
         else if (id.equals("op:out")) {
             openPak(c).signOut();
             accountState = "";
