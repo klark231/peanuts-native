@@ -42,22 +42,39 @@ edit(T, '+ resultBad + "\\n" + joined;', '+ resultBad + "\\n" + joined + dev.pea
 BACK = '        if (f != null) {\n            View back = at != null'
 edit(T, BACK, '''        if (!playing && !dev.peanuts.hub.HubGame.menu().isEmpty()) {
             if (dev.peanuts.hub.HubGame.page() != 0) removeAllViews();
+            // the quick menu's own cards, switches and choices (Cards, Row), as the Display page has them
+            Cards cards = new Cards(c, this, 1f, 0, getWidth() > 0 ? getWidth() : Look.dp(c, 320), s -> { });
+            Runnable again = () -> post(() -> {
+                shownKey = null;
+                read();
+            });
+            boolean started = false;
             for (String[] h : dev.peanuts.hub.HubGame.menu()) {
-                if (h[0].equals("head")) {
-                    add(heading(c, h[1], null, "rooms"));
+                String id = h[0];
+                if (id.equals("head")) {
+                    cards.section(h[1]);
+                    started = true;
                     continue;
                 }
-                LinearLayout e = entry(c, "#", h[1], false, h[2]);
-                e.setFocusable(true);
-                e.setClickable(true);
-                e.setTag("hub:" + h[0]);
-                e.setContentDescription(h[1] + ". " + h[2]);
-                e.setOnClickListener(v -> {
-                    dev.peanuts.hub.HubGame.pick(c, h[0]);
-                    shownKey = null;
-                    read();
+                if (!started) {
+                    cards.section(null);
+                    started = true;
+                }
+                Runnable run = () -> {
+                    dev.peanuts.hub.HubGame.pick(c, id);
+                    again.run();
+                };
+                Row row;
+                if (id.equals("mode")) row = cards.choice(0, "link", h[1], h[2], dev.peanuts.hub.HubGame.MODE_NAMES, dev.peanuts.hub.HubGame.mode(c), i -> {
+                    dev.peanuts.hub.HubGame.mode(c, i);
+                    again.run();
                 });
-                add(e);
+                else if (dev.peanuts.hub.HubGame.isSwitch(id))
+                    row = cards.toggle(0, dev.peanuts.hub.HubGame.icon(id), h[1], h[2], dev.peanuts.hub.HubGame.isOn(c, id), on -> run.run());
+                else row = cards.open(0, dev.peanuts.hub.HubGame.icon(id), h[1], h[2], "", run);
+                row.sub(h[2]);
+                if (id.equals("none")) row.leads(false);
+                row.setTag("hub:" + id);
             }
         }
 ''' + BACK)

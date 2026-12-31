@@ -47,9 +47,9 @@ public final class OpenPakLaunch {
             if (gameEnv.contains("PN_BUILD_ID=55D50CA1805E9C5B")) version = 33 * 65536;        // 16.0.1
             else if (gameEnv.contains("PN_BUILD_ID=C9A3DD77")) version = 34 * 65536;           // 16.0.2
         }
-        boolean declared = asLatest(a) && titleId.equalsIgnoreCase("0100B04011742000") && version == 33 * 65536;
+        boolean declared = asLatest(a) && titleId.equalsIgnoreCase("0100B04011742000");   // whatever build is detected
         long v = declared ? 34 * 65536 : version;   // only what OpenPak is told: the game itself still reports 16.0.1
-        note = declared ? " (told OpenPak 16.0.2)" : "";
+        note = " (sent v" + v + (declared ? ", spoofed 16.0.2)" : ")");
         Context app = a.getApplicationContext();
         Handler ui = new Handler(Looper.getMainLooper());
         boolean[] done = {false};
@@ -95,7 +95,7 @@ public final class OpenPakLaunch {
             env.add("PN_NEXTENDO_NAT=" + g.nat);
             env.add("PN_NEXTENDO_CA=" + ca.getPath());
             if (g.country.length() == 2) env.add("PN_NEXTENDO_COUNTRY=" + g.country);
-            result = g.refusal.isEmpty() ? "Started online" + note : g.refusal;
+            result = (g.refusal.isEmpty() ? "Started online" : g.refusal) + note;
         } catch (Exception e) {
             Log.w("pn-hub", "openpak start: " + e);
             result = "Started offline: " + e.getMessage();

@@ -80,8 +80,8 @@ public final class HubGame {
             rows.add(row("op:out", "Sign out", "Forgets this phone's sign-in"));
         }
         rows.add(row("head", "Games", ""));
-        rows.add(row("op:games", "Play online with OpenPak: " + (OpenPakLaunch.on(a) ? "On" : "Off"), "Applies when a game next starts"));
-        rows.add(row("op:latest", "Tell OpenPak MH Rise 16.0.1 is 16.0.2: " + (OpenPakLaunch.asLatest(a) ? "On" : "Off"), "Applies when the game next starts"));
+        rows.add(row("op:games", "Play online", "Applies when a game next starts"));
+        rows.add(row("op:latest", "Spoof 16.0.2", "Sends 16.0.2 to OpenPak. Next start"));
         String last = OpenPakLaunch.last(a);
         if (!last.isEmpty()) rows.add(row("none", "Last game start", last));
     }
@@ -177,10 +177,10 @@ public final class HubGame {
             }
         } else {
             rows.add(row("head", "Online hub", ""));
-            rows.add(row("mode", "Online mode: " + MODES[mode], mode == HubPrefs.ROOMS ? "Tap to change" : hosting ? status : "Tap to change. " + status));
+            rows.add(row("mode", "Online mode", mode == HubPrefs.ROOMS ? "Tap to change" : hosting ? status : "Tap to change. " + status));
             rows.add(row("settings", "Hub settings", "Server, key, name, web API"));
             rows.add(row("head", "Chat", ""));
-            rows.add(row("overlay", "Chat overlay: " + (overlayOn(a) ? "On" : "Off"), "Room chat shown over the game"));
+            rows.add(row("overlay", "Chat overlay", "Room chat shown over the game"));
             if (mode != HubPrefs.ROOMS)
                 rows.add(row("chat", "Room chat", wasInRoom ? "Send a message" : "Join or host a hub room first"));
             if (mode != HubPrefs.HUB) rows.add(row("head", "Rooms", ""));
@@ -191,10 +191,51 @@ public final class HubGame {
         return rows;
     }
 
+    public static final String[] MODE_NAMES = {"Hub", "Rooms", "Mixed"};
+
+    public static int mode(Context c) { return HubPrefs.mode(c); }
+
+    public static void mode(Context c, int m) { HubPrefs.get(c).edit().putInt("mode", m).commit(); }
+
+    /** The rows drawn with a switch, and how each stands */
+    public static boolean isSwitch(String id) { return id.equals("overlay") || id.equals("op:games") || id.equals("op:latest"); }
+
+    public static boolean isOn(Context c, String id) {
+        if (id.equals("overlay")) return overlayOn(c);
+        if (id.equals("op:latest")) return OpenPakLaunch.asLatest(c);
+        return id.equals("op:games") && OpenPakLaunch.on(c);
+    }
+
+    /** The quick menu's own line icon for a row */
+    public static String icon(String id) {
+        if (id.startsWith("join:")) return "lock";
+        if (id.startsWith("set:")) return id.equals("set:key") ? "key" : "globe";
+        switch (id) {
+            case "mode": return "link";
+            case "overlay": return "overlay";
+            case "chat": return "users";
+            case "rooms": return "search";
+            case "settings": return "settings";
+            case "openpak": return "user";
+            case "back": return "undo";
+            case "op:in": return "key";
+            case "op:check": return "self_test";
+            case "op:out": case "leave": return "close";
+            case "op:games": return "globe";
+            case "op:latest": return "swap_on";
+            case "reset": return "undo";
+            default: return "info";
+        }
+    }
+
     /** Changes when a row's words do, so the menu builds again */
     public static String key() {
         StringBuilder k = new StringBuilder().append(page);
-        for (String[] r : menu()) k.append(r[1]).append(r[2]);
+        for (String[] r : menu()) {
+            k.append(r[1]).append(r[2]);
+            if (activity != null && isSwitch(r[0])) k.append(isOn(activity, r[0]));
+            if (activity != null && r[0].equals("mode")) k.append(mode(activity));
+        }
         return k.toString();
     }
 
