@@ -23,11 +23,6 @@ public final class OpenPakLaunch {
 
     static void toggle(Context c) { prefs(c).edit().putBoolean("games", !on(c)).commit(); }
 
-    /** Allowed by OpenPak for its users: MH Rise 16.0.1 is declared to it as 16.0.2. Off unless the user turns it on */
-    static boolean asLatest(Context c) { return prefs(c).getBoolean("rise_as_1602", false); }
-
-    static void toggleAsLatest(Context c) { prefs(c).edit().putBoolean("rise_as_1602", !asLatest(c)).commit(); }
-
     static String last(Context c) { return prefs(c).getString("last_start", ""); }
 
     // the sign-in's answer for the start that is waiting; all of this is touched on the UI thread only
@@ -47,8 +42,8 @@ public final class OpenPakLaunch {
             if (gameEnv.contains("PN_BUILD_ID=55D50CA1805E9C5B")) version = 33 * 65536;        // 16.0.1
             else if (gameEnv.contains("PN_BUILD_ID=C9A3DD77")) version = 34 * 65536;           // 16.0.2
         }
-        boolean declared = asLatest(a) && titleId.equalsIgnoreCase("0100B04011742000");   // whatever build is detected
-        long v = declared ? 34 * 65536 : version;   // only what OpenPak is told: the game itself still reports 16.0.1
+        boolean declared = false;
+        long v = version;
         note = " (sent v" + v + (declared ? ", spoofed 16.0.2)" : ")");
         Context app = a.getApplicationContext();
         Handler ui = new Handler(Looper.getMainLooper());
