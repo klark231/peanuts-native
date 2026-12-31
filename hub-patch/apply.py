@@ -118,6 +118,11 @@ if "ikb_job" not in text:
     c = text.index(calc)
     edits[K] = text[:c] + (here / "files" / "ikb_job.inc").read_text() + text[c:]
 
+# the OpenPak sign-in happens before the start, off the UI thread (waiting there made Android report "not responding")
+H = "if (dev.peanuts.play.PlayMode.hold(this, id, overlay, this::start)) return;"
+edit("app/src/main/java/dev/peanuts/app/GameActivity.java", H,
+     H + "\n            if (dev.peanuts.hub.OpenPakLaunch.hold(this, id, pack.version, Prefs.gameEnv(this, id), this::start)) return;")
+
 for path, text in edits.items():
     (repo / path).write_bytes(text.encode())
 shutil.copytree(here / "files", repo, dirs_exist_ok=True)

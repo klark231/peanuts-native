@@ -81,6 +81,7 @@ public final class HubGame {
         }
         rows.add(row("head", "Games", ""));
         rows.add(row("op:games", "Play online with OpenPak: " + (OpenPakLaunch.on(a) ? "On" : "Off"), "Applies when a game next starts"));
+        rows.add(row("op:latest", "Tell OpenPak MH Rise 16.0.1 is 16.0.2: " + (OpenPakLaunch.asLatest(a) ? "On" : "Off"), "Applies when the game next starts"));
         String last = OpenPakLaunch.last(a);
         if (!last.isEmpty()) rows.add(row("none", "Last game start", last));
     }
@@ -210,6 +211,7 @@ public final class HubGame {
         else if (id.equals("op:in")) signInDialog(c);
         else if (id.equals("op:check")) account(c, null, null);
         else if (id.equals("op:games")) OpenPakLaunch.toggle(c);
+        else if (id.equals("op:latest")) OpenPakLaunch.toggleAsLatest(c);
         else if (id.equals("op:out")) {
             openPak(c).signOut();
             accountState = "";
