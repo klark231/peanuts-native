@@ -16,6 +16,9 @@ final class YuzuBridge {
         void ldn(int type, int rip, boolean broadcast, byte[] data);
         void proxy(int sport, int dip, int dport, boolean broadcast, byte[] data);
         byte[] next();
+        default void say(String text) { }
+        /** A packet for a room member from a player who is not in the room, under the address the room's list gives it */
+        default void proxyFrom(int sip, int sport, int dip, int dport, byte[] data) { }
         void close();
     }
 
@@ -83,6 +86,10 @@ final class YuzuBridge {
             drop(e.getKey(), e.getValue());
         }
     }
+
+    volatile HubCore.Chat chat;   // the room's text chat
+
+    void say(String text) { room.say(text); }
 
     boolean alive() { return !closed && !lost; }
 
@@ -181,8 +188,11 @@ final class YuzuBridge {
                         int src = b.getInt();
                         b.getInt();
                         int sport = b.getShort() & 0xFFFF, dport = b.getShort() & 0xFFFF;
-                        // only the host's own packets: room members reach each other through the room
-                        if ((src & 0xFF) == 1) room.proxy(sport, ip, dport, false, Arrays.copyOfRange(f, 13, f.length));
+                        // room members reach each other through the room; lobby and LAN players only through this device
+                        int from = (src & 0xFF) - 1;
+                        if (from == 0) room.proxy(sport, ip, dport, false, Arrays.copyOfRange(f, 13, f.length));
+                        else if (from > 0 && from < 8 && !isMember(from))
+                            room.proxyFrom((ownIp & 0xFFFFFF00) | (200 + from), sport, ip, dport, Arrays.copyOfRange(f, 13, f.length));
                     }
                 }
             } finally {
@@ -192,6 +202,12 @@ final class YuzuBridge {
             if (m.node < 0) room.ldn(DESTROY, ip, false, new byte[0]);
         }
         drop(ip, m);
+    }
+
+    private boolean isMember(int node) {
+        for (Member m : members.values())
+            if (m.node == node) return true;
+        return false;
     }
 
     private void syncMembers() {
@@ -234,7 +250,10 @@ final class YuzuBridge {
     }
 
     private void handle(byte[] e, long now) throws IOException {
-        if (e[0] == 2) {
+        if (e[0] == 3) {
+            HubCore.Chat c = chat;
+            if (c != null) c.line(new String(e, 1, e.length - 1, java.nio.charset.StandardCharsets.UTF_8));
+        } else if (e[0] == 2) {
             lost = true;
             kick();
         } else if (e[0] == 0 && e.length >= 7) {
@@ -287,7 +306,9 @@ final class YuzuBridge {
             m.heard = now;
             int net = le(info, NODES) & 0xFFFFFF00;
             ByteBuffer out = HubRecomp.le(12 + e.length - 15);
-            out.putInt(net | (m.node + 1)).putInt(dst == ownIp ? net | 1 : net | 0xFF).putShort((short) sport).putShort((short) dport);
+            // a lobby player's alias in the room, if the room delivers to it
+            int alias = (dst & 0xFFFFFF00) == (ownIp & 0xFFFFFF00) && (dst & 0xFF) > 200 && (dst & 0xFF) < 208 ? (dst & 0xFF) - 200 : 0;
+            out.putInt(net | (m.node + 1)).putInt(dst == ownIp ? net | 1 : alias > 0 ? net | (alias + 1) : net | 0xFF).putShort((short) sport).putShort((short) dport);
             out.put(e, 15, e.length - 15);
             m.link.send(HubRecomp.M_DGRAM, out.array());
         } else if (e[0] == 1 && e.length >= 15) {

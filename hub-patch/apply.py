@@ -65,13 +65,13 @@ edit(T, BACK, '''        if (!playing && !dev.peanuts.hub.HubGame.menu().isEmpty
                     again.run();
                 };
                 Row row;
-                if (id.equals("mode")) row = cards.choice(0, "link", h[1], h[2], dev.peanuts.hub.HubGame.MODE_NAMES, dev.peanuts.hub.HubGame.mode(c), i -> {
-                    dev.peanuts.hub.HubGame.mode(c, i);
+                if (dev.peanuts.hub.HubGame.choices(id) != null) row = cards.choice(0, dev.peanuts.hub.HubGame.icon(id), h[1], "", dev.peanuts.hub.HubGame.choices(id), dev.peanuts.hub.HubGame.chosen(c, id), i -> {
+                    dev.peanuts.hub.HubGame.choose(c, id, i);
                     again.run();
                 });
                 else if (dev.peanuts.hub.HubGame.isSwitch(id))
-                    row = cards.toggle(0, dev.peanuts.hub.HubGame.icon(id), h[1], h[2], dev.peanuts.hub.HubGame.isOn(c, id), on -> run.run());
-                else row = cards.open(0, dev.peanuts.hub.HubGame.icon(id), h[1], h[2], "", run);
+                    row = cards.toggle(0, dev.peanuts.hub.HubGame.icon(id), h[1], "", dev.peanuts.hub.HubGame.isOn(c, id), on -> run.run());
+                else row = cards.open(0, dev.peanuts.hub.HubGame.icon(id), h[1], "", "", run);
                 row.sub(h[2]);
                 if (id.equals("none")) row.leads(false);
                 row.setTag("hub:" + id);

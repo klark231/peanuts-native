@@ -67,14 +67,14 @@ public final class HubCore {
 
     private static ByteBuffer le(int n) { return ByteBuffer.allocate(n).order(ByteOrder.LITTLE_ENDIAN); }
 
-    private static void send(Socket s, int type, byte[] body) throws IOException {
+    static void send(Socket s, int type, byte[] body) throws IOException {
         ByteBuffer b = le(5 + body.length);
         b.putInt(body.length + 1).put((byte) type).put(body);
         synchronized (s) { s.getOutputStream().write(b.array()); }
     }
 
     /** A server frame: [0] is the type, the rest the payload. */
-    private static byte[] read(DataInputStream in) throws IOException {
+    static byte[] read(DataInputStream in) throws IOException {
         int n = Integer.reverseBytes(in.readInt());
         if (n < 1 || n > 1 << 17) throw new IOException("bad frame");
         byte[] p = new byte[n];
@@ -82,7 +82,7 @@ public final class HubCore {
         return p;
     }
 
-    private Socket dial() throws IOException {
+    Socket dial() throws IOException {
         Socket s = new Socket();
         try {
             s.connect(new InetSocketAddress(host, port), 4000);
@@ -97,13 +97,13 @@ public final class HubCore {
 
     private byte[] request(byte[] extra) { return request(PROTO, room, extra); }
 
-    private static byte[] request(int protocol, byte[] room, byte[] extra) {
+    static byte[] request(int protocol, byte[] room, byte[] extra) {
         ByteBuffer b = le(24 + extra.length);
         b.put("MHGS".getBytes(StandardCharsets.US_ASCII)).putShort((short) 1).putShort((short) protocol).put(room).put(extra);
         return b.array();
     }
 
-    private static byte[] u64(long v) { return le(8).putLong(v).array(); }
+    static byte[] u64(long v) { return le(8).putLong(v).array(); }
 
     // ---- looking for rooms
 
@@ -448,7 +448,6 @@ public final class HubCore {
     /** Sends one chat line to the room (the host passes it on). Blocks; not for the UI thread. */
     public void say(String line) {
         if (line.length() > 240) line = line.substring(0, 240);
-        chat.line(line);
         relay(null, line.getBytes(StandardCharsets.UTF_8));
     }
 

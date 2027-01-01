@@ -23,6 +23,11 @@ public final class OpenPakLaunch {
 
     static void toggle(Context c) { prefs(c).edit().putBoolean("games", !on(c)).commit(); }
 
+    /** Peanuts' own network trace (PN_NET_TRACE): every socket call goes into the game log */
+    static boolean trace(Context c) { return prefs(c).getBoolean("trace", false); }
+
+    static void toggleTrace(Context c) { prefs(c).edit().putBoolean("trace", !trace(c)).commit(); }
+
     static String last(Context c) { return prefs(c).getString("last_start", ""); }
 
     // the sign-in's answer for the start that is waiting; all of this is touched on the UI thread only
@@ -83,6 +88,7 @@ public final class OpenPakLaunch {
             String pid = Long.toUnsignedString(Long.parseUnsignedLong(g.nsaId, 16));
             env.removeIf(l -> l.startsWith("PN_ONLINE") || l.startsWith("PN_NEXTENDO_"));
             env.add("PN_ONLINE=1");
+            if (trace(c)) env.add("PN_NET_TRACE=1");
             env.add("PN_NEXTENDO_PID=" + pid);
             env.add("PN_NEXTENDO_TOKEN=openpak");
             env.add("PN_NEXTENDO_IDTOKEN=" + g.idToken);

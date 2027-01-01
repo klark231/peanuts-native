@@ -5,7 +5,7 @@ import android.content.SharedPreferences;
 
 /** The hub settings, shared by the launcher and the game's process. */
 final class HubPrefs {
-    static final int HUB = 0, ROOMS = 1, MIXED = 2;
+    static final int HUB = 0, ROOMS = 1, MIXED = 2;   // shown as Lobby, Yuzu, Mixed
     static final String SERVER = "hunterhubid-gu-hub.duckdns.org";
     static final String API = "https://api.ynet-fun.xyz";
 

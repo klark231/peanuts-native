@@ -7,11 +7,8 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
-import android.view.Gravity;
 import android.widget.EditText;
-import android.widget.FrameLayout;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.TextView;
 
 import org.json.JSONArray;
@@ -35,19 +32,16 @@ public final class HubGame {
 
     private static final Handler UI = new Handler(Looper.getMainLooper());
     private static final ExecutorService NET = Executors.newSingleThreadExecutor();
-    private static final List<String> LOG = new ArrayList<>();
     private static final String[] MODES = {"Hub server", "Yuzu rooms (hub off)", "Mixed"};
     private static Activity activity;
     private static HubCore core;
     private static String title, config;
-    private static TextView chatView, overlay;
     private static volatile String lines = "";
     private static long lookedAt;
     private static boolean wasInRoom, ticking, hosting;
     private static int page;   // 0 the hub's rows on the Players tab, 1 settings, 2 public rooms
     private static volatile String status = "Not searched yet";
     private static volatile List<String[]> publicRooms = new ArrayList<>();
-    private static final Runnable HIDE = () -> { if (overlay != null) overlay.setVisibility(android.view.View.GONE); };
 
     /** The hub rooms' host lines, added to the ones the co-op node gets while the game looks */
     public static String lines() {
@@ -81,6 +75,7 @@ public final class HubGame {
         }
         rows.add(row("head", "Games", ""));
         rows.add(row("op:games", "Play online", "Applies when a game next starts"));
+        rows.add(row("op:trace", "Network trace", "For bug reports. Makes a big log"));
         String last = OpenPakLaunch.last(a);
         if (!last.isEmpty()) rows.add(row("none", "Last game start", last));
     }
@@ -138,7 +133,6 @@ public final class HubGame {
         });
     }
 
-    private static boolean overlayOn(Context c) { return HubPrefs.get(c).getBoolean("overlay", true); }
 
     /** 0: the hub's part under the Players tab; else a page of its own there */
     public static int page() { return page; }
@@ -147,7 +141,7 @@ public final class HubGame {
 
     private static String[] row(String id, String title, String sub) { return new String[] {id, title, sub}; }
 
-    /** The quick menu's rows: id, title, line under it */
+    /** The quick menu's rows: id, title, line under it. Pages: 1 hub settings, 2 Yuzu, 3 OpenPak, 4 chat settings */
     public static List<String[]> menu() {
         List<String[]> rows = new ArrayList<>();
         Activity a = activity;
@@ -155,17 +149,16 @@ public final class HubGame {
         int mode = HubPrefs.mode(a);
         if (page == 3) accountRows(a, rows);
         else if (page == 1) {
-            rows.add(row("back", "Back", "To Players"));
+            rows.add(row("back", "Back", ""));
             rows.add(row("head", "Hub settings", ""));
             rows.add(row("set:server", "Hub server", HubPrefs.value(a, "server", HubPrefs.SERVER)));
             rows.add(row("set:key", "Matchmaking key", HubPrefs.value(a, "key", "").isEmpty() ? "None: public" : "Set"));
-            rows.add(row("set:nick", "Chat name", HubPrefs.value(a, "nick", Build.MODEL)));
-            rows.add(row("set:yuzu_api", "Yuzu web API", HubPrefs.value(a, "yuzu_api", HubPrefs.API)));
             rows.add(row("reset", "Reset to defaults", "Server, key, name and web API"));
         } else if (page == 2) {
-            rows.add(row("back", "Back", "To Players"));
-            rows.add(row("head", "Yuzu rooms", ""));
-            rows.add(row("rooms", "Refresh", roomState.isEmpty() ? "Tap a room to join it" : roomState));
+            rows.add(row("back", "Back", ""));
+            rows.add(row("head", "Yuzu", ""));
+            rows.add(row("set:yuzu_api", "Web API", HubPrefs.value(a, "yuzu_api", HubPrefs.API)));
+            rows.add(row("rooms", "Refresh rooms", roomState.isEmpty() ? "Tap a room to join it" : roomState));
             YuzuBridge y = yuzu;
             if (y != null) rows.add(row("leave", "Leave " + joinedRoom, "Games found in it: " + y.found()));
             String last = HubPrefs.value(a, "last_room", "");
@@ -174,54 +167,82 @@ public final class HubGame {
                 if (!last.isEmpty() && r[0].equals("join:" + last)) rows.add(top, row(r[0], "★ " + r[1], r[2]));
                 else rows.add(r);
             }
+        } else if (page == 4) {
+            rows.add(row("back", "Back", ""));
+            rows.add(row("head", "Chat settings", ""));
+            rows.add(row("chat", "Chat", "Everything below"));
+            rows.add(row("chat:bubble", "Chat bubble", "Drag it anywhere"));
+            rows.add(row("chat:popup", "Messages on screen", "New lines over the game"));
+            rows.add(row("chat:pos", "Message position", ""));
+            rows.add(row("chat:time", "Message time", ""));
+            rows.add(row("filter", "Show", mode == HubPrefs.MIXED ? "Both are shared while you host" : ""));
+            rows.add(row("set:nick", "Chat name", HubPrefs.value(a, "nick", Build.MODEL)));
         } else {
-            rows.add(row("head", "Online hub", ""));
-            rows.add(row("mode", "Online mode", mode == HubPrefs.ROOMS ? "Tap to change" : hosting ? status : "Tap to change. " + status));
-            rows.add(row("settings", "Hub settings", "Server, key, name, web API"));
+            rows.add(row("head", "Online", ""));
+            rows.add(row("mode", "Play with", mode == HubPrefs.MIXED ? "Host to link both sides. " + status : mode == HubPrefs.ROOMS ? "Yuzu rooms" : status));
+            if (mode != HubPrefs.ROOMS) rows.add(row("settings", "Hub settings", "Server and key"));
+            if (mode != HubPrefs.HUB) rows.add(row("yuzupage", "Yuzu rooms", yuzu == null ? "Web API and rooms" : "In " + joinedRoom));
             rows.add(row("head", "Chat", ""));
-            rows.add(row("overlay", "Chat overlay", "Room chat shown over the game"));
-            if (mode != HubPrefs.ROOMS)
-                rows.add(row("chat", "Room chat", wasInRoom ? "Send a message" : "Join or host a hub room first"));
-            if (mode != HubPrefs.HUB) rows.add(row("head", "Rooms", ""));
-            if (mode != HubPrefs.HUB) rows.add(row("rooms", "Yuzu rooms", yuzu == null ? "Join a room" : "In " + joinedRoom));
+            if (ChatUi.on(a)) rows.add(row("chatopen", "Open chat", ""));
+            rows.add(row("chatpage", "Chat settings", ChatUi.on(a) ? "On" : "Off"));
             rows.add(row("head", "Accounts", ""));
             rows.add(row("openpak", "OpenPak account", openPak(a).signedIn() ? "Signed in" : "Sign in"));
         }
         return rows;
     }
 
-    public static final String[] MODE_NAMES = {"Hub", "Rooms", "Mixed"};
+    public static final String[] MODE_NAMES = {"Lobby", "Yuzu", "Mixed"};
 
     public static int mode(Context c) { return HubPrefs.mode(c); }
 
     public static void mode(Context c, int m) { HubPrefs.get(c).edit().putInt("mode", m).commit(); }
 
+    /** The rows drawn as a choice of a few: null for any other row */
+    public static String[] choices(String id) {
+        return id.equals("mode") ? MODE_NAMES : id.equals("filter") ? ChatUi.FILTERS : id.equals("chat:pos") ? ChatUi.PLACES
+                : id.equals("chat:time") ? ChatUi.TIMES : null;
+    }
+
+    public static int chosen(Context c, String id) {
+        return id.equals("mode") ? mode(c) : id.equals("filter") ? ChatUi.filter(c) : ChatUi.number(c, id);
+    }
+
+    public static void choose(Context c, String id, int i) {
+        if (id.equals("mode")) mode(c, i);
+        else if (id.equals("filter")) ChatUi.filter(c, i);
+        else ChatUi.number(c, id, i);
+    }
+
     /** The rows drawn with a switch, and how each stands */
-    public static boolean isSwitch(String id) { return id.equals("overlay") || id.equals("op:games"); }
+    public static boolean isSwitch(String id) {
+        return id.equals("chat") || id.equals("chat:bubble") || id.equals("chat:popup") || id.equals("op:games") || id.equals("op:trace")
+                || id.equals("op:latest");
+    }
 
     public static boolean isOn(Context c, String id) {
-        if (id.equals("overlay")) return overlayOn(c);
+        if (id.equals("chat")) return ChatUi.on(c);
+        if (id.startsWith("chat:")) return ChatUi.flag(c, id);
+        if (id.equals("op:trace")) return OpenPakLaunch.trace(c);
         return id.equals("op:games") && OpenPakLaunch.on(c);
     }
 
     /** The quick menu's own line icon for a row */
     public static String icon(String id) {
         if (id.startsWith("join:")) return "lock";
-        if (id.startsWith("set:")) return id.equals("set:key") ? "key" : "globe";
+        if (id.startsWith("set:")) return id.equals("set:key") ? "key" : id.equals("set:nick") ? "user" : "globe";
+        if (id.startsWith("chat")) return id.equals("chatopen") ? "users" : id.equals("chatpage") ? "settings" : "overlay";
         switch (id) {
             case "mode": return "link";
-            case "overlay": return "overlay";
-            case "chat": return "users";
-            case "rooms": return "search";
+            case "filter": return "overlay";
+            case "yuzupage": case "rooms": return "search";
             case "settings": return "settings";
             case "openpak": return "user";
-            case "back": return "undo";
+            case "back": case "reset": return "undo";
             case "op:in": return "key";
             case "op:check": return "self_test";
             case "op:out": case "leave": return "close";
             case "op:games": return "globe";
             case "op:latest": return "swap_on";
-            case "reset": return "undo";
             default: return "info";
         }
     }
@@ -232,7 +253,7 @@ public final class HubGame {
         for (String[] r : menu()) {
             k.append(r[1]).append(r[2]);
             if (activity != null && isSwitch(r[0])) k.append(isOn(activity, r[0]));
-            if (activity != null && r[0].equals("mode")) k.append(mode(activity));
+            if (activity != null && choices(r[0]) != null) k.append(chosen(activity, r[0]));
         }
         return k.toString();
     }
@@ -240,16 +261,20 @@ public final class HubGame {
     public static void pick(Context c, String id) {
         Activity a = activity;
         if (a == null) return;
-        if (id.equals("mode")) HubPrefs.get(c).edit().putInt("mode", (HubPrefs.mode(c) + 1) % 3).commit();
-        else if (id.equals("overlay")) {
-            HubPrefs.get(c).edit().putBoolean("overlay", !overlayOn(c)).commit();
-            HIDE.run();
-        } else if (id.equals("chat")) chat(c);
+        if (id.equals("chat")) ChatUi.toggle(c);
+        else if (id.equals("chat:bubble") || id.equals("chat:popup")) ChatUi.flip(c, id);
+        else if (id.equals("chatopen")) ChatUi.open(a, c);
+        else if (id.equals("chatpage")) page = 4;
         else if (id.equals("settings")) page = 1;
+        else if (id.equals("yuzupage")) {
+            page = 2;
+            fetchRooms(HubPrefs.value(a, "yuzu_api", HubPrefs.API));
+        }
         else if (id.equals("openpak")) page = 3;
         else if (id.equals("op:in")) signInDialog(c);
         else if (id.equals("op:check")) account(c, null, null);
         else if (id.equals("op:games")) OpenPakLaunch.toggle(c);
+        else if (id.equals("op:trace")) OpenPakLaunch.toggleTrace(c);
         else if (id.equals("op:out")) {
             openPak(c).signOut();
             accountState = "";
@@ -309,6 +334,7 @@ public final class HubGame {
                 if (answer.startsWith("ok ")) {
                     byte[] a = java.net.InetAddress.getByName(answer.substring(3)).getAddress();
                     yuzu = new YuzuBridge(new RoomNative(), java.nio.ByteBuffer.wrap(a).getInt());
+                    yuzu.chat = line -> UI.post(() -> fromRoom(line));
                     joinedRoom = name;
                     roomState = "Joined. Host or search in the game's local play.";
                     HubPrefs.get(app).edit().putString("last_room", address).putString("pw:" + address, password).commit();
@@ -367,25 +393,36 @@ public final class HubGame {
         }
     }
 
-    private static void received(String line) {
-        LOG.add(line);
-        if (LOG.size() > 100) LOG.remove(0);
-        if (chatView != null && chatView.isShown()) chatView.setText(String.join("\n", LOG));
+    static boolean canChatHub() { return core != null && wasInRoom; }
+
+    static boolean canChatRoom() { return yuzu != null; }
+
+    static void send(String text, boolean toHub, boolean toRoom) {
         Activity a = activity;
-        if (a == null || !wasInRoom || !overlayOn(a)) return;
-        if (overlay == null || overlay.getContext() != a) {   // bottom left, as MHGU's chat log; touches pass through it
-            overlay = new TextView(a);
-            overlay.setTextColor(0xFFFFFFFF);
-            overlay.setBackgroundColor(0x99000000);
-            overlay.setPadding(20, 10, 20, 10);
-            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.START);
-            lp.setMargins(40, 0, 0, 40);
-            a.addContentView(overlay, lp);
-        }
-        overlay.setText(String.join("\n", LOG.subList(Math.max(0, LOG.size() - 5), LOG.size())));
-        overlay.setVisibility(android.view.View.VISIBLE);
-        UI.removeCallbacks(HIDE);
-        UI.postDelayed(HIDE, 10000);
+        if (a == null) return;
+        String name = HubPrefs.value(a, "nick", Build.MODEL), line = name + ": " + text;
+        HubCore lobby = core;
+        YuzuBridge room = yuzu;
+        new Thread(() -> {
+            if (toHub && lobby != null) lobby.say(line);
+            if (toRoom && room != null) room.say(line);
+        }).start();
+        ChatUi.add(a, toHub ? ChatUi.HUB : ChatUi.ROOM, line);
+    }
+
+    private static boolean bridging() { return activity != null && HubPrefs.mode(activity) == HubPrefs.MIXED && hosting; }
+
+    private static void fromLobby(String line) {
+        if (activity == null || !wasInRoom) return;   // a player still searching holds tunnels too
+        ChatUi.add(activity, ChatUi.HUB, line);
+        YuzuBridge room = yuzu;
+        if (room != null && bridging()) new Thread(() -> room.say("[Lobby] " + line)).start();
+    }
+
+    private static void fromRoom(String line) {
+        ChatUi.add(activity, ChatUi.ROOM, line);
+        HubCore lobby = core;
+        if (lobby != null && bridging()) new Thread(() -> lobby.say("[Yuzu] " + line)).start();
     }
 
     private static void tick() {
@@ -401,15 +438,15 @@ public final class HubGame {
         }
         RoomState r = dev.peanuts.Bridge.localRoomSafe();
         boolean in = r.inRoom();
-        if (in && !wasInRoom) LOG.clear();
-        if (!in) HIDE.run();
+        ChatUi.tick(a);
+        if (HubPrefs.mode(a) == HubPrefs.HUB && yuzu != null) leaveRoom();
         wasInRoom = in;
         // settings changed in the menu apply at once, but never under a running room
         String server = HubPrefs.value(a, "server", HubPrefs.SERVER), key = HubPrefs.value(a, "key", "");
         String want = HubPrefs.mode(a) == HubPrefs.ROOMS ? "" : title + "\n" + server + "\n" + key;
         if (!want.equals(config) && !in) {
             if (core != null) core.close();
-            core = want.isEmpty() ? null : new HubCore(server, title, key, line -> UI.post(() -> received(line)));
+            core = want.isEmpty() ? null : new HubCore(server, title, key, line -> UI.post(() -> fromLobby(line)));
             config = want;
             lines = "";
         }
@@ -454,31 +491,5 @@ public final class HubGame {
         }
         if ((c != null || yuzu != null) && !in && !r.hosting()) dev.peanuts.local.LocalGame.push();
         UI.postDelayed(HubGame::tick, 1000);
-    }
-
-    private static void chat(Context a) {
-        LinearLayout box = new LinearLayout(a);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(32, 16, 32, 0);
-        ScrollView scroll = new ScrollView(a);
-        chatView = new TextView(a);
-        chatView.setText(String.join("\n", LOG));
-        scroll.addView(chatView);
-        box.addView(scroll, new LinearLayout.LayoutParams(-1, 300));
-        EditText edit = new EditText(a);
-        edit.setSingleLine(true);
-        edit.setHint(wasInRoom ? "Message" : "Join or host a hub room first");
-        box.addView(edit);
-        AlertDialog d = new AlertDialog.Builder(a).setTitle("Room chat").setView(box)
-                .setPositiveButton("Send", null).setNegativeButton("Close", null).create();
-        d.show();
-        d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
-            String text = edit.getText().toString().trim();
-            HubCore c = core;
-            if (text.isEmpty() || c == null || !wasInRoom) return;
-            String line = HubPrefs.value(a, "nick", Build.MODEL) + ": " + text;
-            new Thread(() -> c.say(line)).start();
-            edit.setText("");
-        });
     }
 }

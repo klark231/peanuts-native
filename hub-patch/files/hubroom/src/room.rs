@@ -25,6 +25,7 @@ const M_ROOM_INFO: u8 = 3;
 const M_SET_GAME_INFO: u8 = 4;
 const M_PROXY_PACKET: u8 = 5;
 const M_LDN_PACKET: u8 = 6;
+const M_CHAT: u8 = 7;
 const M_NAME_COLLISION: u8 = 8;
 const M_IP_COLLISION: u8 = 9;
 const M_VERSION_MISMATCH: u8 = 10;
@@ -215,6 +216,16 @@ pub fn send_ldn(ty: u8, lip: [u8; 4], rip: [u8; 4], bc: bool, data: &[u8]) {
     queue(m);
 }
 
+/// A line of the room's text chat; the room passes it to the other members
+pub fn send_chat(text: &str) {
+    if !connected() || text.is_empty() || text.len() > 500 {
+        return;
+    }
+    let mut m = vec![M_CHAT];
+    wr_str(&mut m, text);
+    queue(m);
+}
+
 fn got(d: &[u8]) {
     let mut r = Rd::new(d);
     let hooks = shared().lock().unwrap().hooks;
@@ -258,6 +269,18 @@ fn got(d: &[u8]) {
                     f(ips.as_ptr(), ips.len() as i32);
                 }
             }
+        }
+        M_CHAT => {
+            // nickname, user name, message
+            let mut fields: Vec<String> = Vec::new();
+            for _ in 0..3 {
+                let n = r.u32() as usize;
+                match r.bytes(n) {
+                    Some(b) => fields.push(String::from_utf8_lossy(b).into_owned()),
+                    None => return,
+                }
+            }
+            crate::push_chat(&fields[0], &fields[2]);
         }
         M_LDN_PACKET => {
             let ty = r.u8();

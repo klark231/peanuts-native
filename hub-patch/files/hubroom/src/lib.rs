@@ -45,12 +45,24 @@ extern "C" fn on_lost() {
     push(vec![2]);
 }
 
+fn push_chat(nick: &str, message: &str) {
+    let mut e = vec![3u8];
+    e.extend_from_slice(format!("{}: {}", nick, message).as_bytes());
+    push(e);
+}
+
 fn text(env: &mut JNIEnv, s: &JString) -> String {
     env.get_string(s).map(Into::into).unwrap_or_default()
 }
 
 fn ip(v: jint) -> [u8; 4] {
     (v as u32).to_be_bytes()
+}
+
+#[no_mangle]
+pub extern "system" fn Java_dev_peanuts_hub_RoomNative_sendChat<'a>(mut env: JNIEnv<'a>, _c: JClass<'a>, message: JString<'a>) {
+    let message = text(&mut env, &message);
+    room::send_chat(&message);
 }
 
 /// "ok a.b.c.d" or the reason the room refused
@@ -88,6 +100,14 @@ pub extern "system" fn Java_dev_peanuts_hub_RoomNative_sendProxy<'a>(
 ) {
     let d = env.convert_byte_array(&data).unwrap_or_default();
     room::send_proxy(room::own_ip(), sport as u16, ip(dip), dport as u16, 4, bc != 0, &d);
+}
+
+#[no_mangle]
+pub extern "system" fn Java_dev_peanuts_hub_RoomNative_sendProxyFrom<'a>(
+    env: JNIEnv<'a>, _c: JClass<'a>, sip: jint, sport: jint, dip: jint, dport: jint, data: JByteArray<'a>,
+) {
+    let d = env.convert_byte_array(&data).unwrap_or_default();
+    room::send_proxy(ip(sip), sport as u16, ip(dip), dport as u16, 4, false, &d);
 }
 
 #[no_mangle]
